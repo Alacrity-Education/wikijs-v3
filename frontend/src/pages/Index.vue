@@ -61,7 +61,7 @@
     <component
       :is="actionsInSidebar ? StackedPageHeader : PageHeader"
       v-if="!pageStore.notFound && !chromeInSidebar"
-      :class="{ 'is-aligned': headerBounds !== null }"
+      :class="{ 'is-aligned': headerBounds !== null, 'is-scrolled': headerCollapsed }"
       :style="
         headerBounds !== null
           ? {
@@ -189,6 +189,7 @@
             'is-picking': isAnnotating && annotator?.isPicking
           }"
           ref="pageScroller"
+          @scroll.passive="onArticleScroll"
           v-else>
           <!-- -> Half the padding on a phone, where 16px a side is 8% of the window spent on margin;
                   the stylesheet has `--content-bleed` to match -->
@@ -1005,6 +1006,8 @@ const annotator = ref(null)
  * scroll-to-top gives up this corner — and so does `$toc-overlay-max` in the stylesheet below.
  */
 const isAtLeast750 = useMinWidth(750)
+/** At or above the `sm` breakpoint, where the header keeps its description however far the page scrolls. */
+const isAtLeastSm = useMinWidth(600)
 const tocIsPanel = computed(() => !isAtLeast750.value)
 
 /** Whether the contents panel is on screen. Never true while the contents are a column. */
@@ -1992,7 +1995,38 @@ watch(
  * `scrollToAnchorWhenReady` runs once the render has settled, and travelling to it from the top is
  * what it is written to do.
  */
+/*
+  FORK-ONLY. The page header folding its description away on a phone once the article has been scrolled.
+
+  The header stands outside the scrolling column, so it is on screen however far down the reader is: on
+  a desktop that is a 95px bar, but on a phone the description wraps to two or three lines and the band
+  takes a fifth of the window the article is read in. Scrolled down, the title is enough to say where
+  the reader is; back at the top, the description returns.
+
+  Two thresholds rather than one, so that a scroll resting near the boundary does not flap it open and
+  shut. And only on a page with room to scroll well past what the description gives back: folding it
+  makes the column taller, and on a page that barely overflowed, that could pull the scroll back to the
+  top, open the description again and start over. Never while editing, where the description is a field.
+*/
+const FOLD_AT = 48
+const UNFOLD_AT = 8
+const FOLD_MIN_OVERFLOW = 160
+const articleScrolled = ref(false)
+const headerCollapsed = computed(
+  () => articleScrolled.value && !isAtLeastSm.value && !editorStore.isActive
+)
+
+function onArticleScroll(ev) {
+  const el = ev.target
+  if (el.scrollTop <= UNFOLD_AT) {
+    articleScrolled.value = false
+  } else if (el.scrollTop > FOLD_AT && el.scrollHeight - el.clientHeight > FOLD_MIN_OVERFLOW) {
+    articleScrolled.value = true
+  }
+}
+
 function scrollPageToTop() {
+  articleScrolled.value = false
   pageScroller.value?.$el?.scrollTo({ top: 0, left: 0 })
 }
 
@@ -2348,6 +2382,39 @@ function goBack() {
   .tags-edit-btn {
     transition-duration: 0.01ms;
   }
+}
+
+/*
+  FORK-ONLY. The description folding away on a phone while the article is scrolled down (`headerCollapsed`
+  above). A grid row going from 1fr to 0fr, so the band shrinks by exactly the description's own height,
+  however many lines it wrapped to, and animates there. Here rather than in `_page-chrome.scss`, which is
+  upstream's; both headers (`PageHeader`, `StackedPageHeader`) wear these classes.
+*/
+@media (max-width: $breakpoint-xs-max) {
+  .page-header .page-header-subtitle {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 0.2s var(--ease-standard),
+      opacity 0.2s var(--ease-standard);
+
+    > span {
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+  .page-header.is-scrolled .page-header-subtitle {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-header .page-header-subtitle {
+    transition-duration: 0.01ms;
+  }
+}
+.body--reduce-motion .page-header .page-header-subtitle {
+  transition-duration: 0.01ms;
 }
 
 /*
