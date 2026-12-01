@@ -18,7 +18,8 @@ import type { Element } from 'domhandler'
  *    only when it is wider than the narrowest copy: never an SVG (no pixels to scale), a GIF (likely
  *    animated, see `VARIANT_MIME_TYPES`), an image whose width is not on its row, or a `src` that
  *    names no asset of this site.
- *  - **`sizes`** -- `auto` first, for an image that is lazy: Chromium then picks from the width the
+ *  - **`sizes`** -- `auto` first, for an image that is lazy and has both a width and a height (see
+ *    `describeImage` for why both): Chromium then picks from the width the
  *    image is actually laid out at, which is the only way a picture in a card or a column gets a copy
  *    its own size. What follows is the width of the article column at each of the page layout's
  *    breakpoints, which is what a browser without `auto` (and every eager image) sizes by -- see
@@ -332,7 +333,14 @@ function describeImage(
       ].join(', ')
     )
     const cap = authorWidth !== null && authorWidth < originalWidth ? authorWidth : null
-    image.attr('sizes', `${lazy ? 'auto, ' : ''}${columnSizes(cap, centered)}`)
+    // -> `auto` only on a box whose shape is known from its attributes. Until a lazy image with
+    //    `sizes="auto"` loads, Chromium lays it out under `contain: size` at the user agent's
+    //    `contain-intrinsic-size: auto 300px 150px`, and that box keeps the missing dimension even
+    //    after the picture arrives: a photo written `=800x` (a width and no height) was drawn 800 by
+    //    150, squashed flat. Such a picture is capped at the author's width anyway, so the column
+    //    sizes below choose its copy as well as `auto` would.
+    const autoSized = lazy && image.attr('width') !== undefined && image.attr('height') !== undefined
+    image.attr('sizes', `${autoSized ? 'auto, ' : ''}${columnSizes(cap, centered)}`)
   }
   if (lazy) {
     image.attr('loading', 'lazy')
